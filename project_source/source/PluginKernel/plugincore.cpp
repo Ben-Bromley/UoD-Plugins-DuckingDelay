@@ -69,6 +69,21 @@ bool PluginCore::reset(ResetInfo& resetInfo)
     audioProcDescriptor.sampleRate = resetInfo.sampleRate;
     audioProcDescriptor.bitDepth = resetInfo.bitDepth;
 
+    // set global sample rate as int for buffer and pointers
+    sampleRate = (int) resetInfo.sampleRate;
+    
+    // buffer size in samples
+    bufferSize = sampleRate * maxDelayTime;
+    if (dLine)
+        delete [] dLine;
+    dLine = new double[bufferSize]; // create buffer
+    memset(dLine, 0, sizeof(double) *bufferSize);
+    
+    // recook, just in case
+    delaySamples = (int) ((delayMs / 1000.0) * sampleRate); // 1000.0 to force decimal
+    
+    r_ptr = w_ptr = 0; // reset pointers
+    
     // --- other reset inits
     return PluginBase::reset(resetInfo);
 }
@@ -204,9 +219,33 @@ bool PluginCore::processAudioFrame(ProcessFrameInfo& processFrameInfo)
     else if(processFrameInfo.channelIOConfig.inputChannelFormat == kCFStereo &&
        processFrameInfo.channelIOConfig.outputChannelFormat == kCFStereo)
     {
-		// --- pass through code: change this with your signal processing
-        processFrameInfo.audioOutputFrame[0] = processFrameInfo.audioInputFrame[0];
-        processFrameInfo.audioOutputFrame[1] = processFrameInfo.audioInputFrame[1];
+		// Stereo I/O Assignment
+        double inL, inR, outL, outR, wetL, wetR;
+        inL = processFrameInfo.audioInputFrame[0];
+        inR = processFrameInfo.audioInputFrame[1];
+        outL = inL;
+        outR = inR; // fallback for now
+
+        // handle read pointer
+        r_ptr = w_ptr - delaySamples;
+        if (r_ptr < 0) r_ptr += bufferSize; // wrap read
+        
+
+        // delay algorithm
+        double delayedSample = dLine[r_ptr];
+        wetL = delayedSample; // delay to wet left
+        outL = wetL * 0.5; // wet left to left out TODO: add dry back in
+        
+        // input & feedback goes into buffer
+        dLine[w_ptr] = inL + (delayedSample * 0.5);
+        
+        
+        // handle write pointer
+        w_ptr++;
+        if (w_ptr >= bufferSize) w_ptr = 0; // wrap write
+        
+        processFrameInfo.audioOutputFrame[0] = outL;
+        processFrameInfo.audioOutputFrame[1] = outR;
 
         return true; /// processed
     }
@@ -483,16 +522,18 @@ bool PluginCore::postUpdatePluginParameter(int32_t controlID, double controlValu
     // --- now do any post update cooking; be careful with VST Sample Accurate automation
     //     If enabled, then make sure the cooking functions are short and efficient otherwise disable it
     //     for the Parameter involved
-    /*switch(controlID)
+    switch(controlID)
     {
-        case 0:
+        case controlID::delayMs:
         {
+            // cook delay in samples for read pointer calculation
+            delaySamples = (int) ((delayMs / 1000.0) * sampleRate);
             return true;    /// handled
         }
 
         default:
             return false;   /// not handled
-    }*/
+    }
 
     return false;
 }
@@ -647,6 +688,12 @@ bool PluginCore::initPluginParameters()
 
 	// --- Add your plugin parameter instantiation code bewtween these hex codes
 	// **--0xDEA7--**
+
+    PluginParameter* piParam = nullptr;
+
+    piParam = new PluginParameter(controlID::delayMs, "Delay Time", "", controlVariableType::kInt, 10.000000, 2000.000000, 500.000000, taper::kLinearTaper);
+    piParam->setBoundVariable(&delayMs, boundVariableType::kInt);
+    addPluginParameter(piParam);
 
 
 

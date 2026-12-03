@@ -20,6 +20,8 @@
 
 // **--0x0F1F--**
 
+enum controlID { delayMs };
+
 /**
 \class PluginCore
 \ingroup ASPiK-Core
@@ -113,7 +115,15 @@ public:
 	// --- BEGIN USER VARIABLES AND FUNCTIONS -------------------------------------- //
 	//	   Add your variables and methods here
 
-
+    int sampleRate; // can only operate pointers and buffersizes with integer values. Useful to force that here
+    
+    int delaySamples; // delay setting in no. samples
+    
+    int maxDelayTime = 2; // max delay 2 seconds
+    int bufferSize;
+    double *dLine;
+    
+    int r_ptr, w_ptr;
 
 	// --- END USER VARIABLES AND FUNCTIONS -------------------------------------- //
 
@@ -121,7 +131,7 @@ protected:
 
 private:
 	//  **--0x07FD--**
-
+    int delayMs = 500;
 	// **--0x1A7F--**
     // --- end member variables
 
